@@ -315,7 +315,7 @@ public extension CandidateSuggestion {
       result.append(.init(string: "\u{A0}", attributes: attributes.merging([.kern: width - blank]) { $1 }))
     }
     func centre(_ text: String, in width: CGFloat) {
-      let string = NSAttributedString.withRareCharacters(text, attributes)
+      let string = NSAttributedString.withRareCharacters(Self.keptInPlace(text), attributes)
       let rest = width - string.size().width
       pad(rest / 2)
       result.append(string)
@@ -331,6 +331,16 @@ public extension CandidateSuggestion {
       pad(rest / 2)
     }
     return result
+  }
+
+  /// 从左到右的标记，没有宽度
+  private static let leftToRight = "\u{200E}"
+
+  /// 阿拉伯字母、希伯来字母从右到左书写：它们在行首时整行从右排起，左右的空白对调，栏的次序也相反。
+  /// 前后各加一个从左到右的标记，行的方向不变，词自己仍从右到左
+  private static func keptInPlace(_ text: String) -> String {
+    let isRightToLeft = text.unicodeScalars.contains { (0x590 ... 0x8FF).contains($0.value) || (0xFB1D ... 0xFEFC).contains($0.value) }
+    return isRightToLeft ? leftToRight + text + leftToRight : text
   }
 
   /// 各行是否由 `aligned` 排成栏。这样的行从同一处开始，要左对齐：
@@ -415,7 +425,7 @@ public extension CandidateSuggestion {
   /// 朗读的内容：对齐用的空白不算
   static func spoken(_ text: NSAttributedString, ofWord word: String? = nil) -> String {
     // 逐字排开的「测 试」读作「测试」
-    let joined = text.string.replacingOccurrences(of: "(?<=\\p{Han})\u{A0}+(?=\\p{Han})", with: "", options: .regularExpression)
+    let joined = text.string.replacingOccurrences(of: leftToRight, with: "").replacingOccurrences(of: "(?<=\\p{Han})\u{A0}+(?=\\p{Han})", with: "", options: .regularExpression)
     let words = joined.split { $0 == " " || $0 == "\u{A0}" }.joined(separator: " ")
     // 逐字排开的候选文字仍是一个词
     guard let word, words.filter({ $0 != " " }) == word.filter({ $0 != " " }) else { return words }
