@@ -9,8 +9,8 @@ import Foundation
 
 /// Hamster 应用常量
 public enum HamsterConstants {
-  /// AppGroup ID
-  public static let appGroupName = "group.dev.fuxiao.app.Hamster"
+  /// AppGroup ID（自行签名的版本：由构建参数 HAMSTER_APP_ID 决定，写在应用与键盘的 Info.plist 中）
+  public static let appGroupName = Bundle.main.object(forInfoDictionaryKey: "HamsterAppGroup") as? String ?? "group.dev.fuxiao.app.Hamster"
 
   /// iCloud ID
   public static let iCloudID = "iCloud.dev.fuxiao.app.hamsterapp"
@@ -32,16 +32,16 @@ public enum HamsterConstants {
   /// RIME 内置输入方案及配置zip包
   public static let inputSchemaZipFile = "SharedSupport.zip"
 
-  /// 默认内置输入方案目录/包名（CC BY 4.0）
-  public static let defaultRimeSchemaName = "wanxiang-mini"
+  /// 默认内置输入方案目录/包名（book-translator 的 rime/dist/hamster.zip）
+  public static let defaultRimeSchemaName = "rime-package"
 
   /// 默认内置输入方案 schema_id
-  public static let defaultRimeSchemaId = "wanxiang"
+  public static let defaultRimeSchemaId = "mixed"
 
   /// 仓内置用户方案 zip 包文件名
   public static let userDataZipFile = "\(defaultRimeSchemaName).zip"
 
   /// APP URL
   /// 注意: 此值需要与info.plist中的参数保持一致
-  public static let appURL = "hamster://dev.fuxiao.app.hamster"
+  public static let appURL = "hamster2line://app"
 }

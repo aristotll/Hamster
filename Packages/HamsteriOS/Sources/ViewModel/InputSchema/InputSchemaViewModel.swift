@@ -270,11 +270,7 @@ extension InputSchemaViewModel {
         image: UIImage(systemName: "arrow.down.doc"),
         handler: { [unowned self] _ in self.presentDocumentPickerSubject.send(.remoteGrammarModel) }
       ),
-      UIAction(
-        title: "共享方案库",
-        image: UIImage(systemName: "globe"),
-        handler: { [unowned self] _ in self.presentDocumentPickerSubject.send(.downloadCloudInputSchema) }
-      ),
+      // 「共享方案库」使用原开发者的 CloudKit 容器，自行签名的版本没有此权限，故不显示
     ])
     return barButtonMenu
   }

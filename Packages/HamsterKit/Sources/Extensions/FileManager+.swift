@@ -36,19 +36,8 @@ public extension FileManager {
   /// src: 拷贝源 URL
   /// dst: 拷贝地址 URL
   static func copyDirectory(override: Bool = false, src: URL, dst: URL) throws {
-    let fm = FileManager.default
-    if fm.fileExists(atPath: dst.path) {
-      if override {
-        try fm.removeItem(atPath: dst.path)
-      } else {
-        return
-      }
-    }
-
-    if !fm.fileExists(atPath: dst.deletingLastPathComponent().path) {
-      try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-    }
-    try fm.copyItem(at: src, to: dst)
+    if !override, FileManager.default.fileExists(atPath: dst.path) { return }
+    if let previous = try replaceDirectory(src: src, dst: dst) { try? FileManager.default.removeItem(at: previous) }
   }
 
   /// 增量复制
@@ -132,10 +121,15 @@ public extension FileManager {
 
   /// 目标是否位于基准目录之内（纯路径判定，用于防御 zip slip 路径穿越）
   static func isContained(_ destination: URL, in base: URL) -> Bool {
-    let basePath = base.standardizedFileURL.path
-    let destinationPath = destination.standardizedFileURL.path
-    let boundary = basePath.hasSuffix("/") ? basePath : basePath + "/"
-    return destinationPath.hasPrefix(boundary)
+    // 不用 standardizedFileURL：它对已存在的目录去掉 /private，对尚未解压的文件则不去掉。
+    // 真机的临时目录在 /private/var 下，于是包中的文件全被当作越界而跳过（模拟器没有这个问题）
+    func parts(_ url: URL) -> [String] {
+      url.path.split(separator: "/").reduce(into: []) { parts, part in
+        if part == ".." { _ = parts.popLast() } else if part != "." { parts.append(String(part)) }
+      }
+    }
+    let basePath = parts(base), destinationPath = parts(destination)
+    return destinationPath.count > basePath.count && destinationPath.starts(with: basePath)
   }
 
   /// 清理文件名中的非法路径片段
@@ -234,7 +228,8 @@ public extension FileManager {
   }
 
   /// 解压输入方案压缩包到目标目录；仅当压缩包外层包裹单个目录且该目录包含 Rime 方案根文件（`*.schema.yaml` / `default.yaml` / `default.custom.yaml`）时，自动剥离该顶层目录，避免误剥离仅含 `lua/`、`opencc/`、`dicts/` 等子目录的局部资源包。
-  func extractInputSchemaArchive(_ zipURL: URL, to dst: URL, replace: Bool = false) async throws {
+  /// `keeping` 中的文件已存在时保留原文件。
+  func extractInputSchemaArchive(_ zipURL: URL, to dst: URL, replace: Bool = false, keeping: Set<String> = []) async throws {
     let stagingURL = temporaryDirectory
       .appendingPathComponent("HamsterSchemaStaging", isDirectory: true)
       .appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -248,6 +243,8 @@ public extension FileManager {
       includingPropertiesForKeys: [.isDirectoryKey],
       options: [.skipsHiddenFiles]
     ).filter { !Self.isArchiveJunk($0.lastPathComponent) }
+    // 否则调用者会以为已经更新
+    guard !topLevelItems.isEmpty else { throw "压缩包中没有可用的文件：\(zipURL.lastPathComponent)" }
 
     let sourceDir: URL
     if topLevelItems.count == 1,
@@ -261,6 +258,9 @@ public extension FileManager {
     }
 
     try FileManager.createDirectory(override: replace, dst: dst)
+    for name in keeping where fileExists(atPath: dst.appendingPathComponent(name).path) {
+      try? removeItem(at: sourceDir.appendingPathComponent(name))
+    }
     try mergeDirectoryContents(from: sourceDir, to: dst)
   }
 
@@ -342,6 +342,29 @@ public extension FileManager {
         }
         try copyItem(at: item, to: dstItem)
       }
+    }
+  }
+}
+
+// MARK: 应用内置的输入方案包
+
+public extension FileManager {
+  private static var bundledPackages: [(zip: URL, dst: URL)] {
+    [
+      (appSharedSupportDirectory.appendingPathComponent(HamsterConstants.inputSchemaZipFile), sandboxSharedSupportDirectory),
+      (appSharedSupportDirectory.appendingPathComponent(HamsterConstants.userDataZipFile), sandboxUserDataDirectory),
+    ]
+  }
+
+  /// 内置方案包的标识，内容改变时改变
+  static var bundledPackageID: String {
+    bundledPackages.map { FileManager.default.sha256(filePath: $0.zip.path) }.joined(separator: "-")
+  }
+
+  /// 应用更新后，将新的内置方案包解压至已有目录。只覆盖同名文件：自造词（userdb）与用户增加的文件不在包中，不受影响
+  static func updateFromBundledPackages() async throws {
+    for package in bundledPackages {
+      try await FileManager.default.extractInputSchemaArchive(package.zip, to: package.dst, keeping: ["custom_phrase.txt"])
     }
   }
 }
@@ -609,9 +632,19 @@ public extension FileManager {
   }
 
   // 同步 Sandbox 目录下 UserData 目录至 AppGroup 目录
-  static func syncSandboxUserDataDirectoryToAppGroup(override: Bool = false) throws {
+  // 只有键盘会记录用户输入过的词；应用目录中没有这些文件，整个覆盖就会丢失（拼多多 每次更新后都要重新造词）
+  // keyboardWins: 两边都有时以键盘的为准；RIME 同步后以应用目录中合并过的为准
+  static func syncSandboxUserDataDirectoryToAppGroup(override: Bool = false, keyboardWins: Bool = true) throws {
     Logger.statistics.info("rime syncSandboxUserDataDirectoryToApGroup: override \(override)")
-    try FileManager.copyDirectory(override: override, src: sandboxUserDataDirectory, dst: appGroupUserDataDirectoryURL)
+    try FileManager.replaceKeepingLearned(
+      override: override, src: sandboxUserDataDirectory, dst: appGroupUserDataDirectoryURL, keepOlder: keyboardWins)
+  }
+
+  /// 键盘的打字记录（typing_log.lua）复制到应用目录，供电脑取回分析（b rime-log --phone）
+  static func copyTypingLog() {
+    let log = appGroupUserDataDirectoryURL.appendingPathComponent("typing_log", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: log.path) else { return }
+    try? copyDirectory(override: true, src: log, dst: sandboxUserDataDirectory.appendingPathComponent("typing_log", isDirectory: true))
   }
 
   /// 拷贝 Sandbox 下 SharedSupport 目录至 AppGroup 下 SharedSupport 目录
@@ -692,6 +725,11 @@ public extension FileManager {
     // 只copy用户词库文件
     // let regex = ["^.*[.]userdb.*$", "^.*[.]txt$"]
     // let regex = ["^.*[.]userdb.*$"]
+    // 用户词典是一个数据库文件夹，逐个文件合并会混入旧文件，故整个替换
+    for item in learnedWords(in: appGroupUserDataDirectoryURL) {
+      let copy = sandboxUserDataDirectory.appendingPathComponent(item.lastPathComponent)
+      try copyDirectory(override: true, src: item, dst: copy)
+    }
     try copyAppGroupSharedSupportDirectoryToSandbox(regex, filterMatchBreak: false)
     try copyAppGroupUserDirectoryToSandbox(regex, filterMatchBreak: false)
   }

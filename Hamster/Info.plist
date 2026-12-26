@@ -24,27 +24,17 @@
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>CFBundleURLName</key>
-			<string>dev.fuxiao.app.hamster</string>
+			<string>$(HAMSTER_APP_ID)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>hamster</string>
+				<string>hamster2line</string>
 			</array>
 		</dict>
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>NSUbiquitousContainers</key>
-	<dict>
-		<key>iCloud.dev.fuxiao.app.hamsterapp</key>
-		<dict>
-			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
-			<true/>
-			<key>NSUbiquitousContainerName</key>
-			<string>Hamster</string>
-			<key>NSUbiquitousContainerSupportedFolderLevels</key>
-			<string>Any</string>
-		</dict>
-	</dict>
+	<key>HamsterAppGroup</key>
+	<string>group.$(HAMSTER_APP_ID)</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

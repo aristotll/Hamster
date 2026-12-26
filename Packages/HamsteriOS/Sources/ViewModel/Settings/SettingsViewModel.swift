@@ -22,6 +22,12 @@ public class SettingsViewModel: ObservableObject {
     self.mainViewModel = mainViewModel
     self.rimeViewModel = rimeViewModel
     self.backupViewModel = backupViewModel
+    NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+      .sink { [weak self] _ in
+        guard !UserDefaults.standard.isFirstRunning else { return }
+        Task { try? await self?.updateBundledSchemas() }
+      }
+      .store(in: &cancelable)
   }
 
   public var enableColorSchema: Bool {
@@ -157,15 +163,7 @@ public class SettingsViewModel: ObservableObject {
         ),
       ]),
       SettingSectionModel(title: "同步与备份", items: [
-        .init(
-          icon: UIImage(systemName: "externaldrive.badge.icloud")!,
-          text: "iCloud同步",
-          accessoryType: .disclosureIndicator,
-          navigationLinkLabel: { [unowned self] in enableAppleCloud ? "启用" : "禁用" },
-          navigationAction: { [unowned self] in
-            self.mainViewModel.subViewSubject.send(.iCloud)
-          }
-        ),
+        // iCloud 同步需要原开发者的 iCloud 容器，自行签名的版本没有此权限，启用后会崩溃，故不显示
         .init(
           icon: UIImage(systemName: "externaldrive.badge.timemachine")!,
           text: "软件备份",
@@ -182,6 +180,14 @@ public class SettingsViewModel: ObservableObject {
           accessoryType: .disclosureIndicator,
           navigationAction: { [unowned self] in
             self.mainViewModel.subViewSubject.send(.rime)
+          }
+        ),
+        .init(
+          icon: UIImage(systemName: "speedometer")!,
+          text: "打字测试",
+          accessoryType: .disclosureIndicator,
+          navigationAction: { [unowned self] in
+            self.mainViewModel.subViewSubject.send(.typingTest)
           }
         ),
       ]),
@@ -233,7 +239,10 @@ extension SettingsViewModel {
     }
 
     // 判断应用是否首次运行
-    guard UserDefaults.standard.isFirstRunning else { return }
+    guard UserDefaults.standard.isFirstRunning else {
+      try await updateBundledSchemas()
+      return
+    }
 
     // 判断是否首次运行
     await ProgressHUD.animate("初次启动，需要编译输入方案，请耐心等待……", interaction: false)
@@ -256,15 +265,70 @@ extension SettingsViewModel {
     let deployedSchemas = rimeViewModel.rimeContext.schemas
     if let defaultSchema = deployedSchemas.first(where: { $0.schemaId == HamsterConstants.defaultRimeSchemaId }) ?? deployedSchemas.first {
       rimeViewModel.rimeContext.selectSchemas = [defaultSchema]
-      rimeViewModel.rimeContext.currentSchema = defaultSchema
+      rimeViewModel.rimeContext.adoptDefaultSchema()
     }
 
     // 修改应用首次运行标志
     UserDefaults.standard.isFirstRunning = false
+    UserDefaults.standard.set(FileManager.bundledPackageID, forKey: Self.bundledPackageKey)
 
     HamsterAppDependencyContainer.shared.configuration = configuration
 
     await ProgressHUD.success("部署完成", interaction: false, delay: 1.5)
+  }
+
+  /// 旧名 bundledRimePackage 不再使用：真机上曾在没有解压任何文件时记录过
+  private static let bundledPackageKey = "unpackedRimePackage"
+  /// 上次更新失败的原因，供电脑读取（b ios-app）；成功后删除
+  private static let bundledPackageErrorKey = "unpackedRimePackageError"
+  @MainActor private static var isUpdatingSchemas = false
+
+  /// 应用更新带来新的内置方案包时，解压并重新部署；否则更新后仍使用首次启动时的旧文件
+  /// 每次回到前台都会调用：中断或失败的更新不必等到应用重新启动
+  func updateBundledSchemas() async throws {
+    let started = await MainActor.run { () -> UIBackgroundTaskIdentifier? in
+      guard !Self.isUpdatingSchemas else { return nil }
+      Self.isUpdatingSchemas = true
+      // 更新期间不自动锁屏；切换到其他应用时，向系统要求把它做完
+      UIApplication.shared.isIdleTimerDisabled = true
+      return UIApplication.shared.beginBackgroundTask(withName: "schemas")
+    }
+    guard let started else { return }
+    defer {
+      Task { @MainActor in
+        Self.isUpdatingSchemas = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        UIApplication.shared.endBackgroundTask(started)
+      }
+    }
+    FileManager.copyTypingLog()
+    let packageID = FileManager.bundledPackageID
+    guard UserDefaults.standard.string(forKey: Self.bundledPackageKey) != packageID else { return }
+
+    await ProgressHUD.animate("输入方案已更新，正在重新部署，请耐心等待……", interaction: false)
+    do {
+      try await FileManager.updateFromBundledPackages()
+      let defaults = try HamsterConfigurationRepositories.shared.loadFromYAML(FileManager.hamsterConfigFileOnSandboxSharedSupport)
+      try HamsterConfigurationRepositories.shared.saveToUserDefaultsOnDefault(defaults)
+
+      // 先取回键盘中的自造词；*.txt 不取回，否则键盘中的旧文件会覆盖刚解压的
+      var configuration = HamsterAppDependencyContainer.shared.configuration
+      configuration.rime?.overrideDictFiles = false
+      configuration.rime?.regexOnOverrideDictFiles = ["^.*[.]userdb.*$"]
+      try rimeViewModel.rimeContext.deployment(configuration: &configuration)
+      rimeViewModel.rimeContext.adoptDefaultSchema()
+      HamsterAppDependencyContainer.shared.configuration = configuration
+      CandidateHintSettings(configuration.toolbar).adoptDefault()
+    } catch {
+      // 不记录标识，下次启动时重试
+      Logger.statistics.error("update bundled schemas error: \(error.localizedDescription)")
+      UserDefaults.standard.set("\(Date()) \(error)", forKey: Self.bundledPackageErrorKey)
+      await ProgressHUD.failed("输入方案更新失败：\(error.localizedDescription)", interaction: false, delay: 3)
+      return
+    }
+    UserDefaults.standard.set(packageID, forKey: Self.bundledPackageKey)
+    UserDefaults.standard.removeObject(forKey: Self.bundledPackageErrorKey)
+    await ProgressHUD.success("输入方案已更新", interaction: false, delay: 1.5)
   }
 
   /// 仓1.0迁移配置参数
