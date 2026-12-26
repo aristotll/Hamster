@@ -20,6 +20,7 @@ protocol SubViewControllerFactory {
   func makeAppleCloudViewController() -> AppleCloudViewController
   func makeBackupViewController() -> BackupViewController
   func makeAboutViewController() -> AboutViewController
+  func makeTypingTestViewController() -> UIViewController
   func makeRimeViewController() -> RimeViewController
 }
 
@@ -159,6 +160,8 @@ extension MainViewController {
       presentAppleCloudViewController()
     case .about:
       presentAboutViewController()
+    case .typingTest:
+      presentViewController(subViewControllerFactory.makeTypingTestViewController())
     case .main:
       presentMainViewController()
     default:

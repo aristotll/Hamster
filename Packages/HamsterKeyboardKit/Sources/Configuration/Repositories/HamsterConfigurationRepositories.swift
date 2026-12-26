@@ -146,11 +146,13 @@ public class HamsterConfigurationRepositories {
 
   /// 清空 UI 交互生成的配置
   public func resetAppConfiguration() {
+    CandidateHintSettings.forget()
     UserDefaults.hamster.removeObject(forKey: Self.hamsterAppConfigurationKey)
   }
 
   /// 清空应用配置（包含默认的应用配置）
   public func resetConfiguration() {
+    CandidateHintSettings.forget()
     UserDefaults.hamster.removeObject(forKey: Self.hamsterAppConfigurationKey)
     UserDefaults.hamster.removeObject(forKey: Self.hamsterConfigurationKey)
     UserDefaults.hamster.removeObject(forKey: Self.defaultHamsterConfigurationKey)

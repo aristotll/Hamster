@@ -121,12 +121,30 @@ public class Rime {
   public func createSession() {
     if !isRunning() {
       session = rimeAPI.createSession()
+      announceTwoLineComment()
     }
+  }
+
+  /// 告知方案：本键盘会把 comment 显示为两行（见 CandidateSuggestion.commentLineMark），可返回更长的内容
+  private func announceTwoLineComment() {
+    rimeAPI.setOption(session, andOption: "hint_two_lines", andValue: true)
+    rimeAPI.setOption(session, andOption: "meaning_simplified", andValue: !Self.showsTraditionalMeanings)
+  }
+
+  /// 词义与词条的汉字：默认繁体，或简体。词条面板的按钮切换，见 WordEntryView
+  public static var showsTraditionalMeanings: Bool {
+    !UserDefaults.hamster.bool(forKey: "meanings.simplified")
+  }
+
+  public func showMeanings(traditional: Bool) {
+    UserDefaults.hamster.set(!traditional, forKey: "meanings.simplified")
+    announceTwoLineComment()
   }
 
   public func restSession() {
     rimeAPI.destroySession(session)
     session = rimeAPI.createSession()
+    announceTwoLineComment()
   }
 
   public func openSchema(schema: String) -> IRimeConfig {
@@ -141,6 +159,16 @@ public class Rime {
     currentSimplifiedModeKey = key
     currentSimplifiedModeValue = value
     rimeAPI.setOption(session, andOption: key, andValue: value)
+  }
+
+  /// 方案的 Lua 告知键盘的内容，各项以 Tab 分隔（rime/lua/english.lua）
+  public func words(told name: String) -> [String] {
+    rimeAPI.getProperty(session, named: name).split(separator: "\t").map(String.init)
+  }
+
+  /// 告知方案的 Lua
+  public func tell(_ name: String, _ value: String) {
+    rimeAPI.setProperty(session, named: name, to: value)
   }
 
   public func inputKey(_ key: String) -> Bool {

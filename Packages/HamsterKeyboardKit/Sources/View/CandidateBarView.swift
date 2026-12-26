@@ -25,6 +25,9 @@ public class CandidateBarView: NibLessView {
     }
   }
 
+  /// 展开按钮的宽度。原来与高度相同，提示行多时成了一大块空白
+  private static let widthOfControlState: CGFloat = 32
+
   private var style: CandidateBarStyle
   private var actionHandler: KeyboardActionHandler
   private var keyboardContext: KeyboardContext
@@ -103,6 +106,9 @@ public class CandidateBarView: NibLessView {
       stateImageView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
     ])
 
+    view.isAccessibilityElement = true
+    view.accessibilityTraits = .button
+    view.accessibilityLabel = "展开或收起候选"
     // 添加状态控制
     view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(changeState)))
     return view
@@ -163,7 +169,7 @@ public class CandidateBarView: NibLessView {
           candidatesView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: buttonInsets.left),
           candidatesView.trailingAnchor.constraint(equalTo: controlStateView.leadingAnchor),
 
-          controlStateView.heightAnchor.constraint(equalTo: controlStateView.widthAnchor, multiplier: 1.0),
+          controlStateView.widthAnchor.constraint(equalToConstant: min(controlStateHeight, Self.widthOfControlState)),
           controlStateView.topAnchor.constraint(equalTo: topAnchor),
           controlStateView.trailingAnchor.constraint(equalTo: trailingAnchor),
           controlStateView.heightAnchor.constraint(equalToConstant: controlStateHeight)
@@ -189,7 +195,7 @@ public class CandidateBarView: NibLessView {
           candidatesView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: buttonInsets.left),
           candidatesView.trailingAnchor.constraint(equalTo: controlStateView.leadingAnchor),
 
-          controlStateView.heightAnchor.constraint(equalTo: controlStateView.widthAnchor, multiplier: 1.0),
+          controlStateView.widthAnchor.constraint(equalToConstant: min(controlStateHeight, Self.widthOfControlState)),
           controlStateView.topAnchor.constraint(equalTo: phoneticLabel.bottomAnchor),
           controlStateView.trailingAnchor.constraint(equalTo: trailingAnchor),
           controlStateView.heightAnchor.constraint(equalToConstant: controlStateHeight)

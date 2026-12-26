@@ -5,6 +5,7 @@
 //  Created by morse on 14/7/2023.
 //
 
+import HamsterKeyboardKit
 import HamsterUIKit
 import UIKit
 
@@ -16,6 +17,7 @@ class ToolbarSettingsRootView: NibLessView {
     tableView.allowsSelection = false
     tableView.register(ToggleTableViewCell.self, forCellReuseIdentifier: ToggleTableViewCell.identifier)
     tableView.register(StepperTableViewCell.self, forCellReuseIdentifier: StepperTableViewCell.identifier)
+    tableView.register(PullDownMenuCell.self, forCellReuseIdentifier: PullDownMenuCell.identifier)
     return tableView
   }()
 
@@ -25,6 +27,7 @@ class ToolbarSettingsRootView: NibLessView {
     super.init(frame: frame)
 
     setupTableView()
+    NotificationCenter.default.addObserver(tableView, selector: #selector(UITableView.reloadData), name: CandidateHintSettings.didChange, object: nil)
   }
 
   func setupTableView() {
@@ -52,12 +55,29 @@ extension ToolbarSettingsRootView: UITableViewDataSource, UITableViewDelegate {
     keyboardSettingsViewModel.toolbarSettings[section].items.count
   }
 
+  func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+    keyboardSettingsViewModel.toolbarSettings[section].title
+  }
+
+  func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
+    keyboardSettingsViewModel.toolbarSettings[section].footer
+  }
+
   func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
     let setting = keyboardSettingsViewModel.toolbarSettings[indexPath.section].items[indexPath.row]
     if setting.type == .step {
       let cell = tableView.dequeueReusableCell(withIdentifier: StepperTableViewCell.identifier, for: indexPath)
       guard let cell = cell as? StepperTableViewCell else { return cell }
       cell.updateWithSettingItem(setting)
+      return cell
+    }
+
+    if setting.type == .pullDown {
+      let cell = tableView.dequeueReusableCell(withIdentifier: PullDownMenuCell.identifier, for: indexPath)
+      guard let cell = cell as? PullDownMenuCell else { return cell }
+      cell.updateWithSettingItem(setting)
+      // 选择后条目不变而显示的值改变
+      cell.setNeedsUpdateConfiguration()
       return cell
     }
 

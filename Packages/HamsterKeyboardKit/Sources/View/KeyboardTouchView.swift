@@ -28,6 +28,25 @@ public class KeyboardTouchView: NibLessView {
   /// UITouch 所属的按键
   private var touchOnButton: [UITouch: UIView] = [:]
 
+  /// 划词（英文方案）：手指按下后在字母上划过的路线。`letters` 有值即已认定为划词
+  private struct Glide {
+    var points: [CGPoint]
+    var letters: [String: CGPoint]?
+  }
+
+  private var glides: [UITouch: Glide] = [:]
+  private lazy var trail: CAShapeLayer = {
+    let layer = CAShapeLayer()
+    layer.fillColor = nil
+    layer.strokeColor = UIColor.systemBlue.withAlphaComponent(0.55).cgColor
+    layer.lineWidth = 5
+    layer.lineCap = .round
+    layer.lineJoin = .round
+    layer.zPosition = 100
+    self.layer.addSublayer(layer)
+    return layer
+  }()
+
   override init(frame: CGRect) {
     super.init(frame: frame)
 
@@ -73,6 +92,7 @@ public class KeyboardTouchView: NibLessView {
       }
 
       self.handleButtonEvent(button, buttonEvent: .press, touch: touch, event: event)
+      if (button as? KeyboardButton)?.beginsGlide == true { glides[touch] = Glide(points: [point]) }
     }
   }
 
@@ -80,6 +100,7 @@ public class KeyboardTouchView: NibLessView {
     for touch in touches {
       // let point = touch.location(in: self)
       // guard let newView = self.findNearestView(point) else { continue }
+      if self.followGlide(touch, event: event) { continue }
       let oldView = self.touchOnButton[touch]
       if let oldView = oldView {
         self.handleButtonEvent(oldView, buttonEvent: .drag, touch: touch, event: event)
@@ -102,7 +123,10 @@ public class KeyboardTouchView: NibLessView {
   }
 
   override public func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+    KeyTimes.shared.touched(at: event?.timestamp)
+    defer { KeyTimes.shared.touched(at: nil) }
     for touch in touches {
+      if self.endGlide(touch) { continue }
       guard let view = self.touchOnButton[touch] else { continue }
       self.handleButtonEvent(view, buttonEvent: .release, touch: touch, event: event)
       self.touchOnButton[touch] = nil
@@ -111,6 +135,7 @@ public class KeyboardTouchView: NibLessView {
 
   override public func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
     for touch in touches {
+      if let glide = glides.removeValue(forKey: touch), glide.letters != nil { trail.path = nil; continue }
       guard let view = self.touchOnButton[touch] else { continue }
       self.handleButtonEvent(view, buttonEvent: .release, touch: touch, event: event)
       self.touchOnButton[touch] = nil
@@ -131,6 +156,46 @@ public class KeyboardTouchView: NibLessView {
     }
     touchOnButton[newTouch] = newButton
     return result
+  }
+
+  // MARK: - 划词
+
+  /// 记下路线。横向移出所按的键即为划词，此后不再是按键；上滑、下滑仍是该键的划动
+  private func followGlide(_ touch: UITouch, event: UIEvent?) -> Bool {
+    guard var glide = glides[touch] else { return false }
+    for each in event?.coalescedTouches(for: touch) ?? [touch] { glide.points.append(each.location(in: self)) }
+    defer { glides[touch] = glide }
+    if glide.letters == nil {
+      guard let button = touchOnButton[touch] as? KeyboardButton, let first = glide.points.first, let last = glide.points.last else { return false }
+      // 按住不动再移动，是长按的选择
+      if button.isHeldLong(touch) { glides[touch] = nil; glide.points = []; return false }
+      guard abs(last.x - first.x) > button.frame.width * 0.9 else { return false }
+      button.isHighlighted = false
+      button.tryHandleCancel()
+      touchOnButton[touch] = nil
+      glide.letters = letterCentres()
+    }
+    let path = UIBezierPath()
+    for (index, point) in glide.points.enumerated() { index == 0 ? path.move(to: point) : path.addLine(to: point) }
+    trail.path = path.cgPath
+    return true
+  }
+
+  private func endGlide(_ touch: UITouch) -> Bool {
+    guard let glide = glides.removeValue(forKey: touch), let letters = glide.letters else { return false }
+    trail.path = nil
+    let button = subviews.lazy.compactMap { $0 as? KeyboardButton }.first
+    let handler = button?.actionHandler as? StandardKeyboardActionHandler
+    (handler?.keyboardController as? KeyboardInputViewController)?.drawWord(letters: letters, points: glide.points)
+    return true
+  }
+
+  private func letterCentres() -> [String: CGPoint] {
+    var found: [String: CGPoint] = [:]
+    for case let button as KeyboardButton in subviews {
+      if let letter = button.letter { found[letter] = CGPoint(x: button.frame.midX, y: button.frame.midY) }
+    }
+    return found
   }
 
   /// 按键触控处理

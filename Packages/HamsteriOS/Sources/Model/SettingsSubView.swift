@@ -36,6 +36,9 @@ public enum SettingsSubView: String {
   /// RIME 页面
   case rime
   
+  /// 打字测试页面
+  case typingTest
+
   /// 关于页面
   case about
 

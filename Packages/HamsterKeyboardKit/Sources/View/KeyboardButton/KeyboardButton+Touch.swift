@@ -15,6 +15,21 @@ public extension KeyboardButton {
     keyboardContext.handleInputModeListFromView(from: from, with: with)
   }
 
+  /// 26 键上的字母，小写
+  var letter: String? {
+    guard case .character(let char) = item.action, char.count == 1, let code = char.lowercased().unicodeScalars.first,
+      (97 ... 122).contains(code.value) else { return nil }
+    return char.lowercased()
+  }
+
+  /// 英文方案的字母键可开始划词（rime/lua/glide.lua）
+  var beginsGlide: Bool { letter != nil && rimeContext.currentSchema?.schemaId == "english" }
+
+  func isHeldLong(_ touch: UITouch) -> Bool {
+    guard let begin = touchBeginTimestamp else { return true }
+    return touch.timestamp - begin >= longPressDelay
+  }
+
   func tryHandlePress(_ touch: UITouch, event: UIEvent?) {
     guard !isPressed else { return }
     isPressed = true

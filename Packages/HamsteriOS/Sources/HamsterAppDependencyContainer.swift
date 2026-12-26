@@ -328,6 +328,10 @@ extension HamsterAppDependencyContainer: SubViewControllerFactory {
     return iCloudViewController
   }
 
+  func makeTypingTestViewController() -> UIViewController {
+    TypingTestViewController(names: Dictionary(rimeContext.schemas.map { ($0.schemaId, $0.schemaName) }, uniquingKeysWith: { first, _ in first }))
+  }
+
   func makeRimeViewController() -> RimeViewController {
     let rimeViewController = RimeViewController(rimeViewModel: rimeViewModel)
     return rimeViewController

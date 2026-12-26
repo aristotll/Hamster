@@ -81,6 +81,9 @@ typedef uintptr_t RimeSessionId;
 // MARK: Configuration
 - (BOOL)getOption:(RimeSessionId)session andOption:(NSString *)option;
 - (void)setOption:(RimeSessionId)session andOption:(NSString *)option andValue:(BOOL)value;
+// what a schema's Lua and the keyboard tell each other
+- (NSString *)getProperty:(RimeSessionId)session named:(NSString *)name;
+- (void)setProperty:(RimeSessionId)session named:(NSString *)name to:(NSString *)value;
 // open <schema_id>.schema.yaml
 - (IRimeConfig *)openSchema:(NSString *)schemaId;
 // open <config_id>.yaml

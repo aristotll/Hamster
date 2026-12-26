@@ -36,6 +36,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
       // url.lastPathComponent 获取 `URL` 中 `/a/b` 中最后一个 b
       let components = url.lastPathComponent
       if let subView = SettingsSubView(rawValue: components) {
+        HamsterAppDependencyContainer.shared.openedTypingTest(with: url)
         HamsterAppDependencyContainer.shared.mainViewModel.navigation(subView)
       }
     }
@@ -75,6 +76,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate, UISceneDelegate {
       // url.lastPathComponent 获取 `URL` 中 `/a/b` 中最后一个 b
       let components = url.lastPathComponent
       if let subView = SettingsSubView(rawValue: components) {
+        HamsterAppDependencyContainer.shared.openedTypingTest(with: url)
         HamsterAppDependencyContainer.shared.mainViewModel.navigation(subView)
       }
     }

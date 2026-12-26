@@ -9,6 +9,7 @@
 import Combine
 import HamsterKit
 import OSLog
+import RimeKit
 import UIKit
 
 /**
@@ -47,6 +48,8 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
 
   override open func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    KeyTimes.shared.opening()
+    typingTest.listen()
     setupRIME()
     viewWillSetupKeyboard()
     viewWillSyncWithContext()
@@ -59,6 +62,14 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     view.window?.gestureRecognizers?.forEach {
       $0.delaysTouchesBegan = false
     }
+  }
+
+  /// 应用的「打字测试」页面
+  private lazy var typingTest = TypingTestRunner(controller: self)
+
+  override open func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    typingTest.leave()
   }
 
   override open func viewDidAppear(_ animated: Bool) {
@@ -417,6 +428,9 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
    */
   public lazy var rimeContext = RimeContext()
 
+  private static let twoSpacesWithin: TimeInterval = 1.5
+  private var spaceWasAt: Date?
+
   // MARK: - Text And Selection, Implementations UITextInputDelegate
 
   /// 当文档中的选择即将发生变化时，通知输入委托。
@@ -459,6 +473,7 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
     if !self.textDocumentProxy.hasText {
       self.rimeContext.reset()
     }
+    refreshNextWords()
   }
 
   // MARK: - Implementations KeyboardController
@@ -469,6 +484,10 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
 
   open func deleteBackward() {
     guard !rimeContext.userInputKey.isEmpty else {
+      defer { refreshNextWords() }
+      if takeBackCorrection() { return }
+      // 打字记录：上屏后又删除的，多半打错了（typing_log.lua）
+      if Rime.shared.isRunning() { Rime.shared.tell("deleted", "1") }
       // 获取光标前后上下文，用于删除需要光标居中的符号
       let beforeInput = self.textDocumentProxy.documentContextBeforeInput ?? ""
       let afterInput = self.textDocumentProxy.documentContextAfterInput ?? ""
@@ -504,6 +523,7 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
   }
 
   open func insertSymbol(_ symbol: Symbol) {
+    if let mark = chosenMark(symbol.char) { return enterMark(mark, key: symbol.char) }
     // 检测是否需要顶字上屏
     if !rimeContext.userInputKey.isEmpty {
       // 内嵌模式需要先清空
@@ -537,6 +557,8 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
       textDocumentProxy.insertText(text)
       return
     }
+
+    if let mark = chosenMark(text) { return enterMark(mark, key: text) }
 
     // 字母输入模式，不经过 rime 引擎
     // if rimeContext.asciiMode {
@@ -598,6 +620,9 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
   }
 
   open func insertRimeKeyCode(_ keyCode: Int32) {
+    let isSecondSpace = keyCode == XK_space && spaceWasAt.map { Date().timeIntervalSince($0) < Self.twoSpacesWithin } == true
+    spaceWasAt = keyCode == XK_space ? Date() : nil
+    if isSecondSpace, endSentence() { return }
     guard rimeContext.tryHandleInputCode(keyCode) else {
       tryHandleSpecificCode(keyCode)
       return
@@ -878,6 +903,7 @@ private extension KeyboardInputViewController {
 
   /// Combine 观测 RIME 引擎中的用户输入及上屏文字
   func setupCombineRIMEInput() {
+    rimeContext.insertNextWord = { [weak self] in self?.insertNextWord($0) }
     rimeContext.userInputKeyPublished
       .receive(on: DispatchQueue.main)
       .sink { [weak self] inputText in
@@ -898,7 +924,9 @@ private extension KeyboardInputViewController {
 
           // 写入 userInputKey
           DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) {
+            guard self.viewIfLoaded?.window != nil else { return }
             self.insertTextPatch(commitText)
+            self.refreshNextWords()
           }
         }
 
@@ -907,6 +935,8 @@ private extension KeyboardInputViewController {
 
         // 写入 userInputKey
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.001) {
+          // 键盘已收起时 textDocumentProxy 所指的输入框可能已不存在，写入会崩溃
+          guard self.viewIfLoaded?.window != nil else { return }
           if self.keyboardContext.keyboardType.isChineseNineGrid {
             let t9UserInputKey = self.rimeContext.t9UserInputKey
             self.textDocumentProxy.setMarkedText(t9UserInputKey, selectedRange: NSMakeRange(t9UserInputKey.utf8.count, 0))
@@ -949,6 +979,83 @@ private extension KeyboardInputViewController {
 //    }
   }
 
+  /// 很快地按两次空格：`word  ` 变为 `word. `，同 SwiftKey。只在拉丁字母和数字之后，中文之后仍是两个空格
+  private func endSentence() -> Bool {
+    let before = Array((textDocumentProxy.documentContextBeforeInput ?? "").suffix(2))
+    guard rimeContext.userInputKey.isEmpty, before.count == 2, before[1] == " ",
+      before[0].isLetter || before[0].isNumber, before[0].unicodeScalars.allSatisfy({ $0.value < 0x2000 })
+    else { return false }
+    textDocumentProxy.deleteBackward()
+    textDocumentProxy.insertText(". ")
+    if Rime.shared.isRunning() { Rime.shared.tell("spaced", "") }
+    spaceWasAt = nil
+    refreshNextWords()
+    return true
+  }
+
+  /// 空格更正了错字后立即按删除：还原所输入的，同 SwiftKey。方案不再更正这个词
+  private func takeBackCorrection() -> Bool {
+    let corrected = Rime.shared.words(told: "corrected")
+    guard corrected.count == 2, textDocumentProxy.documentContextBeforeInput?.hasSuffix(corrected[1] + " ") == true else { return false }
+    textDocumentProxy.deleteBackward(times: corrected[1].count + 1)
+    textDocumentProxy.insertText(corrected[0])
+    Rime.shared.tell("corrected", "")
+    Rime.shared.tell("undone", corrected[0])
+    return true
+  }
+
+  /// field_told: 方案由此知道 text_before 是输入框的内容，空的就是空的（latin_text.lua）
+  private func tellTextBefore() {
+    Rime.shared.tell("field_told", "1")
+    Rime.shared.tell("text_before", String((textDocumentProxy.documentContextBeforeInput ?? "").suffix(60)))
+  }
+
+  /// 全角标点键与半角的是同一个键：混打、English 自己决定用哪一种（latin_text.lua，_chooses_marks），其他方案照旧
+  private func chosenMark(_ text: String) -> String? {
+    let halves = ["，": ",", "。": ".", "！": "!", "？": "?", "：": ":", "；": ";"]
+    let half = halves[text] ?? text
+    guard halves.values.contains(half), Rime.shared.isRunning(), !Rime.shared.words(told: "_chooses_marks").isEmpty else { return nil }
+    return half
+  }
+
+  /// 由方案上屏标点。回到主键盘的规则看所按的键：连同词一起上屏的不是单独的标点
+  private func enterMark(_ mark: String, key: String) {
+    if !rimeContext.tryHandleInputText(mark) { insertTextPatch(mark) }
+    if keyboardContext.returnToPrimaryKeyboardOfSymbols(key: key) {
+      keyboardContext.setKeyboardType(keyboardContext.returnKeyboardType())
+    }
+  }
+
+  /// 把光标前的文字告知方案，由它推测下一个词：移动了光标、换了输入框或删除之后，上文仍然是对的
+  func refreshNextWords() {
+    var words: [String] = []
+    if Rime.shared.isRunning(), rimeContext.userInputKey.isEmpty {
+      Rime.shared.tell("next_words", "")
+      tellTextBefore()
+      words = Rime.shared.words(told: "next_words")
+    }
+    if words != rimeContext.nextWords { rimeContext.nextWords = words }
+  }
+
+  /// 划词：把字母键的位置和手指的路线告知方案，由它找出所划的词
+  internal func drawWord(letters: [String: CGPoint], points: [CGPoint]) {
+    guard Rime.shared.isRunning() else { return }
+    if rimeContext.userInputKey.isEmpty {
+      tellTextBefore()
+    }
+    func written(_ point: CGPoint) -> String { "\(Int(point.x.rounded())),\(Int(point.y.rounded()))" }
+    let keys = letters.map { $0.key + written($0.value) }.joined(separator: " ")
+    Rime.shared.tell("glide", keys + "|" + points.map(written).joined(separator: " "))
+    rimeContext.syncContext()
+  }
+
+  func insertNextWord(_ word: String) {
+    textDocumentProxy.insertText(word + " ")
+    Rime.shared.tell("corrected", "")
+    Rime.shared.tell("typed_word", word)
+    refreshNextWords()
+  }
+
   /// 在 ``textDocumentProxy`` 的文本发生变化后，尝试更改为首选键盘类型
   func tryChangeToPreferredKeyboardTypeAfterTextDidChange() {
     let context = keyboardContext
@@ -977,8 +1084,22 @@ private extension KeyboardInputViewController {
     }
   }
 
+  /// 选词后自动加的空格不留在标点之前：`word ` 接着打逗号，得 `word, `，同 SwiftKey。空格由方案告知（spaced），自己打的空格不动
+  private func movesSpace(behind mark: String) -> Bool {
+    guard [",", ".", "!", "?", ";", ":"].contains(mark), Rime.shared.isRunning() else { return false }
+    guard let word = Rime.shared.words(told: "spaced").first,
+      textDocumentProxy.documentContextBeforeInput?.hasSuffix(word + " ") == true
+    else { return false }
+    Rime.shared.tell("spaced", "")
+    textDocumentProxy.deleteBackward()
+    textDocumentProxy.insertText(mark + " ")
+    refreshNextWords()
+    return true
+  }
+
   /// 上屏补丁：增加了成对符号/光标回退/返回主键盘的支持
   func insertTextPatch(_ insertText: String) {
+    if movesSpace(behind: insertText) { return }
     // 替换为成对符号
     let text = keyboardContext.getPairSymbols(insertText)
 

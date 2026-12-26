@@ -51,6 +51,7 @@ public class RimeContext {
   /// 用户输入键值
   public var userInputKey: String = "" {
     didSet {
+      KeyTimes.shared.composing(userInputKey.isEmpty ? "" : Rime.shared.getInputKeys())
       userInputKeySubject.send(userInputKey)
     }
   }
@@ -91,6 +92,13 @@ public class RimeContext {
   /// 候选字
   @MainActor @Published
   public var suggestions: [CandidateSuggestion] = []
+
+  /// 点选推测的词，由 KeyboardInputViewController 上屏
+  public var insertNextWord: ((String) -> Void)?
+
+  /// 推测的下一词：未输入时显示在工具栏（English 方案）
+  @MainActor @Published
+  public var nextWords: [String] = []
 
   @MainActor @Published
   public var rimeContext: IRimeContext? = nil
@@ -146,11 +154,13 @@ public extension RimeContext {
   /// 选择输入方案后重置当前输入方案
   /// 注意：仅限内部调用
   private func resetCurrentSchema() {
-    // 默认当前方案为输入方案中的第一个输入方案
-    // 注意：当前方案可能为空，所以不能用 contains() 判断
-    let firstInputSchema = selectSchemas.first { self.currentSchema == $0 }
-    if firstInputSchema == nil, !selectSchemas.isEmpty {
-      self.currentSchema = selectSchemas[0]
+    // 键盘可以切换到任何已部署的方案，不只是勾选的；只与勾选的比较时，每次更新应用都会回到粵語拼音（2026-12-26）。
+    // 键盘是另一个进程，应用中的 currentSchema 可能是旧的
+    let current = UserDefaults.hamster.currentSchema ?? currentSchema
+    if let known = switchableSchemas.first(where: { $0.schemaId == current?.schemaId }) {
+      self.currentSchema = known
+    } else if let schema = selectSchemas.first(where: { $0.schemaId == HamsterConstants.defaultRimeSchemaId }) ?? selectSchemas.first {
+      self.currentSchema = schema
     }
     Logger.statistics.debug("current schema: \(self.currentSchema?.schemaId ?? "") \(self.currentSchema?.schemaName ?? "")")
   }
@@ -164,10 +174,20 @@ public extension RimeContext {
 
     if self.latestSchema == nil, !schemas.isEmpty {
       self.latestSchema = schemas[0]
-    } else if let latestSchema = self.latestSchema, !schemas.contains(latestSchema) {
+    } else if let latestSchema = self.latestSchema, !switchableSchemas.contains(where: { $0.schemaId == latestSchema.schemaId }) {
       self.latestSchema = schemas.isEmpty ? nil : schemas[0]
     }
     Logger.statistics.debug("latest schema: \(self.latestSchema?.schemaId ?? "") \(self.latestSchema?.schemaName ?? "")")
+  }
+
+  /// 默认方案改变之后（2026-12-26 由粵語拼音改为混打），已安装的应用也改用一次；此后仍以用户选择的为准
+  func adoptDefaultSchema() {
+    let key = "adoptedDefaultSchema", id = HamsterConstants.defaultRimeSchemaId
+    guard UserDefaults.hamster.string(forKey: key) != id, let schema = schemas.first(where: { $0.schemaId == id }) else { return }
+    if !selectSchemas.contains(where: { $0.schemaId == id }) { selectSchemas.append(schema) }
+    if currentSchema?.schemaId != id { latestSchema = currentSchema }
+    currentSchema = schema
+    UserDefaults.hamster.set(id, forKey: key)
   }
 
   func appendSelectSchema(_ schema: RimeSchema) {
@@ -198,6 +218,11 @@ public extension RimeContext {
   /// 注意：仅用于键盘扩展调用
   func start(hasFullAccess: Bool) async {
     Rime.shared.setNotificationDelegate(self)
+    let started = Date()
+    defer {
+      let milliseconds = Date().timeIntervalSince(started) * 1000
+      DispatchQueue.main.async { KeyTimes.shared.rimeStarted(after: milliseconds) }
+    }
 
     // 启动
     Rime.shared.start(Rime.createTraits(
@@ -337,7 +362,7 @@ public extension RimeContext {
 
     // 将 Sandbox 目录下方案复制到AppGroup下
     try FileManager.syncSandboxSharedSupportDirectoryToAppGroup(override: true)
-    try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true)
+    try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true, keyboardWins: configuration.rime?.overrideDictFiles != true)
   }
 
   /// RIME 同步
@@ -384,7 +409,7 @@ public extension RimeContext {
 
     // 将 Sandbox 目录下方案复制到AppGroup下
     try FileManager.syncSandboxSharedSupportDirectoryToAppGroup(override: true)
-    try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true)
+    try FileManager.syncSandboxUserDataDirectoryToAppGroup(override: true, keyboardWins: false)
   }
 
   /// RIME 重置
@@ -472,6 +497,25 @@ public extension RimeContext {
       self.currentSchema = latestSchema
     }
     self.reset()
+  }
+
+  /// 可切换的输入方案：用户勾选的在前，其余已部署的在后
+  var switchableSchemas: [RimeSchema] {
+    let chosen = selectSchemas.map { $0.schemaId }
+    return selectSchemas + schemas.filter { !chosen.contains($0.schemaId) }
+  }
+
+  /// 切换至指定的输入方案，方案名称在空格键上短暂显示
+  @MainActor
+  func switchSchema(to schema: RimeSchema) {
+    let handled = Rime.shared.setSchema(schema.schemaId)
+    Logger.statistics.info("set schema: \(schema.schemaName), handle = \(handled)")
+    if handled, schema.schemaId != currentSchema?.schemaId {
+      latestSchema = currentSchema
+      currentSchema = schema
+    }
+    reset()
+    optionState = schema.schemaName
   }
 
   /// 触发 RIME 的 switcher
@@ -594,15 +638,17 @@ public extension RimeContext {
    */
   @MainActor
   func tryHandleInputText(_ text: String) -> Bool {
-    // 由rime处理全部符号
-    let handled = Rime.shared.inputKey(text)
+    KeyTimes.shared.key(schema: currentSchema?.schemaId ?? "") {
+      // 由rime处理全部符号
+      let handled = Rime.shared.inputKey(text)
 
-    // 处理失败则返回 inputText
-    guard handled else { return false }
+      // 处理失败则返回 inputText
+      guard handled else { return false }
 
-    self.syncContext()
+      self.syncContext()
 
-    return true
+      return true
+    }
   }
 
   @MainActor
@@ -622,14 +668,16 @@ public extension RimeContext {
    */
   @MainActor
   func tryHandleInputCode(_ code: Int32, modifier: Int32 = 0) -> Bool {
-    // 由rime处理全部符号
-    let handled = Rime.shared.inputKeyCode(code, modifier: modifier)
-    // 处理失败则返回 inputText
-    guard handled else { return false }
+    KeyTimes.shared.key(schema: currentSchema?.schemaId ?? "") {
+      // 由rime处理全部符号
+      let handled = Rime.shared.inputKeyCode(code, modifier: modifier)
+      // 处理失败则返回 inputText
+      guard handled else { return false }
 
-    self.syncContext()
+      self.syncContext()
 
-    return true
+      return true
+    }
   }
 
   /// 同步context: 主要是获取当前引擎提供的候选文字, 同时更新rime published属性 userInputKey
@@ -709,8 +757,10 @@ public extension RimeContext {
 
   @MainActor
   func deleteBackward() {
-    _ = Rime.shared.inputKeyCode(XK_BackSpace)
-    self.syncContext()
+    KeyTimes.shared.key(schema: currentSchema?.schemaId ?? "") {
+      _ = Rime.shared.inputKeyCode(XK_BackSpace)
+      self.syncContext()
+    }
   }
 
   /// 删除用户输入，且不需要同步 RIME 上下文

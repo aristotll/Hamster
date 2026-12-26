@@ -202,6 +202,10 @@ open class SystemKeyboardLayoutProvider: KeyboardLayoutProvider {
       if case .symbol(let symbol) = action {
         return .symbol(Symbol(char: symbol.char.lowercased()))
       }
+      // 123 键：配置文件只写 numericNineGrid，未启用数字九宫格时此键的 action 为 numeric 或 chineseNumeric
+      if [.keyboardType(.numeric), .keyboardType(.chineseNumeric)].contains(action) {
+        return .keyboardType(.numericNineGrid)
+      }
       return action
     }()
 

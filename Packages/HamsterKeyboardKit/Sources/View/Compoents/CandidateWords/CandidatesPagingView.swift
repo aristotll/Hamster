@@ -89,7 +89,6 @@ class CandidatesPagingCollectionView: UICollectionView {
   func makeDataSource() -> UICollectionViewDiffableDataSource<Int, CandidateSuggestion> {
     let toolbarConfig = keyboardContext.hamsterConfiguration?.toolbar
     let showIndex = toolbarConfig?.displayIndexOfCandidateWord
-    let showComment = toolbarConfig?.displayCommentOfCandidateWord
 
     let candidateWordCellRegistration = UICollectionView.CellRegistration<CandidateWordCell, CandidateSuggestion>
     { [unowned self] cell, _, candidateSuggestion in
@@ -97,7 +96,7 @@ class CandidatesPagingCollectionView: UICollectionView {
         candidateSuggestion,
         style: style,
         showIndex: showIndex,
-        showComment: showComment
+        hints: keyboardContext.hintLayout
       )
     }
 
@@ -114,14 +113,15 @@ class CandidatesPagingCollectionView: UICollectionView {
       .sink { [weak self] context in
         guard let self = self else { return }
         guard let context = context else { return }
-        guard let highlightedIndex = context.menu?.highlightedCandidateIndex else { return }
-        guard let pageCandidates = context.menu?.candidates else { return }
+        guard let menu = context.menu, let pageCandidates = menu.candidates else { return }
+        let highlightedIndex = menu.highlightedCandidateIndex
+        let pageStart = Int(menu.pageNo * menu.pageSize)
         let labels = context.labels ?? [String]()
         let selectKeys = (context.menu?.selectKeys ?? "").map { String($0) }
         var candidates = [CandidateSuggestion]()
         for (index, candidate) in pageCandidates.enumerated() {
           let suggestion = CandidateSuggestion(
-            index: index,
+            index: pageStart + index,
             label: indexLabel(index, labels: labels, selectKeys: selectKeys),
             text: candidate.text,
             title: candidate.text,
@@ -214,16 +214,16 @@ extension CandidatesPagingCollectionView: UICollectionViewDelegateFlowLayout {
     let candidate = diffableDataSource.snapshot(for: indexPath.section).items[indexPath.item]
     let toolbarConfig = keyboardContext.hamsterConfiguration?.toolbar
 
-    let showComment = toolbarConfig?.displayCommentOfCandidateWord ?? false
+    let hints = keyboardContext.hintLayout
     let showIndex = toolbarConfig?.displayIndexOfCandidateWord ?? false
 
     // 为 cell 内容增加左右间距, 对应 cell 的 leading, trailing 的约束
-    let intrinsicHorizontalMargin: CGFloat = 14
+    let intrinsicHorizontalMargin = CandidateSuggestion.marginOfCell
 
     // 60 为下拉状态按钮宽度, 220 是 横屏时需要减去全面屏两侧的宽度(注意：这里忽略的非全面屏)
     let maxWidth: CGFloat = UIScreen.main.bounds.width - ((self.window?.screen.interfaceOrientation == .portrait) ? 60 : 220)
 
-    let attributeString = candidate.attributeString(showIndex: showIndex, showComment: showComment, style: style)
+    let attributeString = candidate.attributeString(showIndex: showIndex, hints: hints, style: style)
 
     // 60 是下拉箭头按键的宽度，垂直滑动的 label 在超出宽度时，文字折叠
     let targetWidth: CGFloat = maxWidth - (isVerticalLayout ? 60 : 0)
@@ -234,7 +234,7 @@ extension CandidatesPagingCollectionView: UICollectionViewDelegateFlowLayout {
       titleLabelSize.width = minWidth
     }
 
-    let width = titleLabelSize.width + intrinsicHorizontalMargin
+    let width = candidate.stackedWidth(title: titleLabelSize.width, hints: hints, style: style, whole: isVerticalLayout) + intrinsicHorizontalMargin
     return CGSize(
       // 垂直布局下，cell 宽度不能大于屏幕宽度
       width: isVerticalLayout ? min(width, maxWidth) : width,

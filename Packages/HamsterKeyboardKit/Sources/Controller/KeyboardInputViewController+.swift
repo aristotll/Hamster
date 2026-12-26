@@ -27,10 +27,8 @@ public extension KeyboardInputViewController {
       self.moveBeginOfSentence()
     case .endOfSentence:
       self.moveEndOfSentence()
-//    case .selectInputSchema:
-    // TODO: 方案切换视图
-    // self.appSettings.keyboardStatus = .switchInputSchema
-//      break
+    case .selectInputSchema:
+      KeyboardChoices.schema.toggle()
     case .newLine:
       self.textDocumentProxy.insertText("\r")
     case .clearSpellingArea:

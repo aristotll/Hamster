@@ -628,6 +628,20 @@ static RimeLeversApi *get_levers() {
     RimeSetOption(session, [option UTF8String], value ? True : False);
   }
 }
+- (NSString *)getProperty:(RimeSessionId)session named:(NSString *)name {
+  @autoreleasepool {
+    char value[1024] = {0};
+    if (!RimeGetProperty(session, [name UTF8String], value, sizeof(value) - 1)) {
+      return @"";
+    }
+    return [NSString stringWithUTF8String:value] ?: @"";
+  }
+}
+- (void)setProperty:(RimeSessionId)session named:(NSString *)name to:(NSString *)value {
+  @autoreleasepool {
+    RimeSetProperty(session, [name UTF8String], [value UTF8String]);
+  }
+}
 - (IRimeConfig *)openConfig:(NSString *)configId {
   IRimeConfig *cfg;
   @autoreleasepool {

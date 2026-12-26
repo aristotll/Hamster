@@ -915,7 +915,68 @@ public class KeyboardSettingsViewModel: ObservableObject, Hashable, Identifiable
       ])
   ]
 
+  private var hintSettings: CandidateHintSettings {
+    CandidateHintSettings(HamsterAppDependencyContainer.shared.configuration.toolbar)
+  }
+
+  /// 上方、旁边、下方各显示什么：点一种提示为加上，再点一次为去掉
+  private func hintPlace(_ text: String, _ place: CandidateHintLayout.Place) -> SettingItemModel {
+    .init(
+      text: text,
+      type: .pullDown,
+      textValue: { [unowned self] in hintSettings.name(at: place) },
+      pullDownMenuActionsBuilder: { [unowned self] in
+        hintSettings.kinds.map { kind in
+          let shown = hintSettings.shows(kind.id, at: place)
+          return UIAction(title: kind.name, state: shown ? .on : .off) { [unowned self] _ in
+            hintSettings.toggle(kind.id, at: place)
+          }
+        }
+      })
+  }
+
+  /// 候选栏布局
+  private var hintLayoutSettings: SettingSectionModel {
+    var items: [SettingItemModel] = [
+      .init(
+        text: "布局",
+        type: .pullDown,
+        textValue: { [unowned self] in hintSettings.title(of: hintSettings.layout) },
+        pullDownMenuActionsBuilder: { [unowned self] in
+          let settings = hintSettings
+          return settings.choices.map { layout in
+            UIAction(title: settings.title(of: layout), state: layout == settings.layout ? .on : .off) { _ in
+              settings.choose(layout)
+            }
+          } + [UIAction(title: "恢复配置文件中的布局") { _ in settings.choose(nil) }]
+        }),
+      hintPlace("上方", \.above),
+      hintPlace("旁边", \.beside),
+      hintPlace("下方", \.below)
+    ]
+    // 配置文件中没有释义语言时，也就没有释义
+    if !hintSettings.dictLangs.isEmpty {
+      items.append(.init(
+        text: "释义语言",
+        type: .pullDown,
+        textValue: { [unowned self] in hintSettings.dictLang?.name ?? "" },
+        pullDownMenuActionsBuilder: { [unowned self] in
+          let settings = hintSettings
+          return settings.dictLangs.map { language in
+            UIAction(title: language.name, state: language == settings.dictLang ? .on : .off) { _ in
+              settings.choose(dictLang: language)
+            }
+          }
+        }))
+    }
+    return .init(
+      title: "候选栏布局",
+      footer: "立即生效，无需重新部署。键盘工具栏的布局图标打开同一列表，中间的名称逐个切换；自己搭配的布局会加入列表，新加的提示自成一行。",
+      items: items)
+  }
+
   lazy var toolbarSettings: [SettingSectionModel] = [
+    hintLayoutSettings,
     .init(items: [
       .init(
         text: "启用候选工具栏",

@@ -390,9 +390,24 @@ public class KeyboardContext: ObservableObject {
     hamsterConfiguration?.keyboard?.symbolsOfChineseNineGridKeyboard ?? []
   }
 
-  /// 工具栏高度
+  /// 候选栏布局；关闭 comment 时没有提示
+  var hintLayout: CandidateHintLayout {
+    guard hamsterConfiguration?.toolbar?.displayCommentOfCandidateWord ?? false else { return .init() }
+    return hintSettings.shown
+  }
+
+  var hintSettings: CandidateHintSettings {
+    CandidateHintSettings(hamsterConfiguration?.toolbar)
+  }
+
+  /// 工具栏高度：配置的高度为最小值，布局的行数需要更高时自动增加
   var heightOfToolbar: CGFloat {
-    CGFloat(hamsterConfiguration?.toolbar?.heightOfToolbar ?? 55)
+    let toolbar = hamsterConfiguration?.toolbar
+    let word = UIFont.systemFont(ofSize: CGFloat(toolbar?.candidateWordFontSize ?? 20)).lineHeight
+    let hint = UIFont.systemFont(ofSize: CGFloat(toolbar?.candidateCommentFontSize ?? 12)).lineHeight
+    // 6 为候选列表的上边距
+    let needed = (enableEmbeddedInputMode ? 0 : heightOfCodingArea) + 6 + ceil(word) + CGFloat(hintLayout.hintRows) * ceil(hint)
+    return max(CGFloat(toolbar?.heightOfToolbar ?? 55), needed)
   }
 
   /// 工具栏编码区高度

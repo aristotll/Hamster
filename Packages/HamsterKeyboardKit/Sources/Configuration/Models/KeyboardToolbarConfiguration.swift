@@ -45,6 +45,24 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
   /// 显示候选文字 Comment 信息
   public var displayCommentOfCandidateWord: Bool?
 
+  /// 提示的位置：上方 / 旁边 / 下方，见 CandidateHintLayout
+  public var candidateHints: String?
+
+  /// 有哪些提示：`jyutping 粤拼, vietnamese 越南语`
+  public var candidateHintKinds: String?
+
+  /// 可切换的布局，以分号分隔
+  public var candidateLayouts: String?
+
+  /// 释义的语言，如 en
+  public var candidateDictLang: String?
+
+  /// 可选的释义语言：`en English, id Indonesia`
+  public var candidateDictLangs: String?
+
+  /// 布局列表中的样例：`能力, jyutping:nang4 lik6`
+  public var candidateSample: String?
+
   /// 划动分页开关，默认为 true，
   /// 关闭后为手动分页模式，即通过发送上一页/下一页按键，使 rime 翻页
   public var swipePaging: Bool?
@@ -61,6 +79,12 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     candidateCommentFontSize: Int? = nil,
     displayIndexOfCandidateWord: Bool? = nil,
     displayCommentOfCandidateWord: Bool? = nil,
+    candidateHints: String? = nil,
+    candidateHintKinds: String? = nil,
+    candidateLayouts: String? = nil,
+    candidateDictLang: String? = nil,
+    candidateDictLangs: String? = nil,
+    candidateSample: String? = nil,
     swipePaging: Bool? = nil)
   {
     self.enableToolbar = enableToolbar
@@ -74,6 +98,12 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     self.candidateCommentFontSize = candidateCommentFontSize
     self.displayIndexOfCandidateWord = displayIndexOfCandidateWord
     self.displayCommentOfCandidateWord = displayCommentOfCandidateWord
+    self.candidateHints = candidateHints
+    self.candidateHintKinds = candidateHintKinds
+    self.candidateLayouts = candidateLayouts
+    self.candidateDictLang = candidateDictLang
+    self.candidateDictLangs = candidateDictLangs
+    self.candidateSample = candidateSample
     self.swipePaging = swipePaging
   }
 
@@ -90,6 +120,12 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     self.candidateCommentFontSize = try container.decodeIfPresent(Int.self, forKey: .candidateCommentFontSize)
     self.displayIndexOfCandidateWord = try container.decodeIfPresent(Bool.self, forKey: .displayIndexOfCandidateWord)
     self.displayCommentOfCandidateWord = try container.decodeIfPresent(Bool.self, forKey: .displayCommentOfCandidateWord)
+    self.candidateHints = try container.decodeIfPresent(String.self, forKey: .candidateHints)
+    self.candidateHintKinds = try container.decodeIfPresent(String.self, forKey: .candidateHintKinds)
+    self.candidateLayouts = try container.decodeIfPresent(String.self, forKey: .candidateLayouts)
+    self.candidateDictLang = try container.decodeIfPresent(String.self, forKey: .candidateDictLang)
+    self.candidateDictLangs = try container.decodeIfPresent(String.self, forKey: .candidateDictLangs)
+    self.candidateSample = try container.decodeIfPresent(String.self, forKey: .candidateSample)
     self.swipePaging = try container.decodeIfPresent(Bool.self, forKey: .swipePaging)
   }
 
@@ -105,6 +141,12 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     case candidateCommentFontSize
     case displayIndexOfCandidateWord
     case displayCommentOfCandidateWord
+    case candidateHints
+    case candidateHintKinds
+    case candidateLayouts
+    case candidateDictLang
+    case candidateDictLangs
+    case candidateSample
     case swipePaging
   }
 
@@ -121,6 +163,12 @@ public struct KeyboardToolbarConfiguration: Codable, Hashable {
     try container.encodeIfPresent(self.candidateCommentFontSize, forKey: .candidateCommentFontSize)
     try container.encodeIfPresent(self.displayIndexOfCandidateWord, forKey: .displayIndexOfCandidateWord)
     try container.encodeIfPresent(self.displayCommentOfCandidateWord, forKey: .displayCommentOfCandidateWord)
+    try container.encodeIfPresent(self.candidateHints, forKey: .candidateHints)
+    try container.encodeIfPresent(self.candidateHintKinds, forKey: .candidateHintKinds)
+    try container.encodeIfPresent(self.candidateLayouts, forKey: .candidateLayouts)
+    try container.encodeIfPresent(self.candidateDictLang, forKey: .candidateDictLang)
+    try container.encodeIfPresent(self.candidateDictLangs, forKey: .candidateDictLangs)
+    try container.encodeIfPresent(self.candidateSample, forKey: .candidateSample)
     try container.encodeIfPresent(self.swipePaging, forKey: .swipePaging)
   }
 }

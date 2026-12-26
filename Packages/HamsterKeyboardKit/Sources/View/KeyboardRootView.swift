@@ -159,6 +159,9 @@ class KeyboardRootView: NibLessView {
     return standerSystemKeyboard
   }()
 
+  /// 覆盖在按键上的选择列表（输入方案、候选栏布局）
+  private var panel: KeyboardPanelView?
+
   // MARK: - Initializations
 
   /**
@@ -307,6 +310,40 @@ class KeyboardRootView: NibLessView {
         .store(in: &subscriptions)
     }
 
+    NotificationCenter.default.publisher(for: KeyboardChoices.didToggle)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in
+        guard let kind = ($0.object as? String).flatMap({ KeyboardChoices(rawValue: $0) }) else { return }
+        self?.toggleChoices(kind)
+      }
+      .store(in: &subscriptions)
+
+    NotificationCenter.default.publisher(for: CandidateSuggestion.didAskForEntry)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] in
+        if let texts = $0.object as? [String] { self?.showEntry(of: texts) }
+      }
+      .store(in: &subscriptions)
+
+    // 选了候选文字后，词条已不属于眼前的内容
+    rimeContext.$suggestions
+      .map(\.first?.text)
+      .removeDuplicates()
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        if self?.panel is WordEntryView { self?.closeChoices() }
+      }
+      .store(in: &subscriptions)
+
+    // 候选栏布局改变时调整工具栏高度
+    NotificationCenter.default.publisher(for: CandidateHintSettings.didChange)
+      .receive(on: DispatchQueue.main)
+      .sink { [weak self] _ in
+        guard let self = self, candidateViewState.isCollapse() else { return }
+        toolbarHeightConstraint?.constant = keyboardContext.heightOfToolbar
+      }
+      .store(in: &subscriptions)
+
     // 跟踪 UIUserInterfaceStyle 变化
     keyboardContext.$traitCollection
       .receive(on: DispatchQueue.main)
@@ -369,6 +406,7 @@ class KeyboardRootView: NibLessView {
 
           primaryKeyboardView = keyboardView
           addSubview(primaryKeyboardView)
+          closeChoices()
 
           // 工具栏收缩时约束
           toolbarCollapseDynamicConstraints = createToolbarCollapseDynamicConstraints()
@@ -395,6 +433,7 @@ class KeyboardRootView: NibLessView {
     // 检测候选栏状态是否发生变化
     guard candidateViewState != keyboardContext.candidatesViewState else { return }
     candidateViewState = keyboardContext.candidatesViewState
+    closeChoices()
 
     // 候选栏收起
     if candidateViewState.isCollapse() {
@@ -411,6 +450,100 @@ class KeyboardRootView: NibLessView {
       toolbarHeightConstraint?.constant = toolbarHeight
       NSLayoutConstraint.deactivate(toolbarCollapseDynamicConstraints)
       NSLayoutConstraint.activate(toolbarExpandDynamicConstraints)
+    }
+  }
+
+  // MARK: - 选择列表
+
+  private func closeChoices() {
+    panel?.removeFromSuperview()
+    panel = nil
+  }
+
+  private var panelBackground: UIColor {
+    let background = appearance.backgroundStyle.backgroundColor ?? .clear
+    return background.cgColor.alpha < 1 ? .systemGray5 : background
+  }
+
+  private func toggleChoices(_ kind: KeyboardChoices) {
+    let isOpen = (panel as? KeyboardChoicesView)?.kind == kind
+    closeChoices()
+    // 候选栏展开时没有按键区域
+    guard !isOpen, primaryKeyboardView.superview === self else { return }
+    show(KeyboardChoicesView(
+      kind: kind,
+      title: kind == .schema ? "输入方案" : "候选栏布局",
+      choices: choices(kind),
+      textColor: appearance.candidateBarStyle.candidateTextColor,
+      background: panelBackground,
+      close: { [weak self] in self?.closeChoices() }
+    ))
+  }
+
+  /// `earlier`: 返回按钮依次回到的词条
+  private func showEntry(of texts: [String], earlier: [[String]] = []) {
+    closeChoices()
+    show(WordEntryView(
+      texts: texts,
+      textColor: appearance.candidateBarStyle.candidateTextColor,
+      background: panelBackground,
+      back: earlier.last.map { last in { [weak self] in self?.showEntry(of: last, earlier: earlier.dropLast()) } },
+      open: { [weak self] in self?.showEntry(of: [$0], earlier: earlier + [texts]) },
+      changed: { [weak self] in self?.rimeContext.syncContext() },
+      close: { [weak self] in self?.closeChoices() }
+    ))
+  }
+
+  /// 盖住按键；候选栏展开时没有按键，留出工具栏的高度
+  private func show(_ view: KeyboardPanelView) {
+    guard window != nil else { return }
+    let hasKeys = primaryKeyboardView.superview === self
+    view.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(view)
+    NSLayoutConstraint.activate([
+      hasKeys ? view.topAnchor.constraint(equalTo: primaryKeyboardView.topAnchor)
+        : view.topAnchor.constraint(equalTo: topAnchor, constant: keyboardContext.heightOfToolbar),
+      view.bottomAnchor.constraint(equalTo: bottomAnchor),
+      view.leadingAnchor.constraint(equalTo: leadingAnchor),
+      view.trailingAnchor.constraint(equalTo: trailingAnchor)
+    ])
+    panel = view
+  }
+
+  /// 用真实的候选样例说明布局：每一行显示什么、属于哪种提示
+  private func sample(of layout: CandidateHintLayout, _ settings: CandidateHintSettings) -> [KeyboardChoicesView.SampleRow] {
+    let style = appearance.candidateBarStyle
+    let shown = settings.resolved(layout)
+    return settings.samplePlaces(of: layout).flatMap { index in
+      var candidate = settings.sample
+      candidate.index = index
+      let texts = candidate.hintRows(at: \.above, of: shown, style: style)
+        + [candidate.attributeString(showIndex: false, hints: shown, style: style)]
+        + candidate.hintRows(at: \.below, of: shown, style: style)
+      return zip(texts, settings.rowLabels(of: layout, at: index)).compactMap { text, label in
+        label.isEmpty ? nil : KeyboardChoicesView.SampleRow(text: text, label: label)
+      }
+    }
+  }
+
+  private func choices(_ kind: KeyboardChoices) -> [KeyboardChoicesView.Choice] {
+    switch kind {
+    case .schema:
+      let current = rimeContext.currentSchema?.schemaId
+      return rimeContext.switchableSchemas.map { schema in
+        .init(title: schema.schemaName, isCurrent: schema.schemaId == current) { [weak self] in
+          self?.rimeContext.switchSchema(to: schema)
+        }
+      }
+    case .layout:
+      let settings = keyboardContext.hintSettings
+      return settings.choices.map { layout in
+        .init(
+          title: settings.heading(of: layout),
+          sample: sample(of: layout, settings),
+          isCurrent: layout == settings.layout
+        ) { settings.choose(layout) }
+      }
     }
   }
 
