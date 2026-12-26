@@ -39,7 +39,8 @@ public enum TypingTest {
     public func fault(of test: Case, in plan: Plan) -> String? {
       if !problem.isEmpty { return problem }
       let found = test.check == "first" ? Array(shown.prefix(1)) : shown
-      if !found.contains(test.expected) { return "应为「\(test.expected)」" }
+      // 越南语的词自带后面的空格
+      if !found.contains(where: { $0.trimmingCharacters(in: .whitespaces) == test.expected }) { return "应为「\(test.expected)」" }
       for (number, key) in times.enumerated() {
         let most = opened && number == 0 ? plan.slowFirst : plan.slow
         if key[3] > most { return "太慢：\(key[3]) 毫秒，上限 \(most)" }
