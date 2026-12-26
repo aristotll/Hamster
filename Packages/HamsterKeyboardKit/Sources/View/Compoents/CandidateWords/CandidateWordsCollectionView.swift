@@ -331,7 +331,7 @@ extension CandidateWordsCollectionView: UICollectionViewDelegateFlowLayout {
   /// RIME 把国语字排在喃字之后，常常要展开列表才能选到。把第一页中最靠前的一个移到候选栏能完整显示的最后一个位置；
   /// 首选不变，其他候选的先后不变
   private func inOrderOfDisplay(_ candidates: [CandidateSuggestion]) -> [CandidateSuggestion] {
-    let firstPage = candidates.prefix(rimeContext.maximumNumberOfCandidateWords)
+    let firstPage = candidates.prefix(rimeContext.countOfPage)
     guard bounds.width > 0, let from = firstPage.firstIndex(where: \.isPlainVietnamese), from > 0 else { return candidates }
     var result = candidates
     let vietnamese = result.remove(at: from)

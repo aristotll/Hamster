@@ -16,6 +16,25 @@ public class RimeContext {
   /// 最大候选词数量
   public private(set) lazy var maximumNumberOfCandidateWords: Int = 100
 
+  /// 各方案的 `candidates_at_once`，见 `candidatesAtOnce`
+  private var atOnce: [String: Int] = [:]
+
+  /// 一次向 RIME 取多少个候选；其余的滚动到最后时再取（`nextPage`）。方案的 `candidates_at_once` 可以定得比
+  /// `maximumNumberOfCandidateWords` 少：English 的每个候选都带词义与读音，取一百个使首键需要 60 毫秒，而看得见的只有几个
+  /// （2026-12-26）。有国语字的方案不要设：候选栏在第一次所取的候选中找国语字，见 `inOrderOfDisplay`
+  @MainActor
+  private var candidatesAtOnce: Int {
+    guard let schema = currentSchema?.schemaId else { return maximumNumberOfCandidateWords }
+    if let known = atOnce[schema] { return known }
+    let config = Rime.shared.openSchema(schema: schema)
+    defer { config.close() }
+    // 没有设定时 getInt 返回 INT_MIN
+    let wanted = Int(config.getInt("candidates_at_once"))
+    let count = wanted > 0 ? min(wanted, maximumNumberOfCandidateWords) : maximumNumberOfCandidateWords
+    atOnce[schema] = count
+    return count
+  }
+
   /// 是否使用 IRimeContext 中分页信息
   public private(set) lazy var useContextPaging = false
 
@@ -110,9 +129,12 @@ public class RimeContext {
   /// 划动分页模式下，当前页码，从 0 开始
   public lazy var pageIndex: Int = 0
 
+  /// 现在的候选每页多少个：输入之后不变，下一页才接得上
+  public private(set) lazy var countOfPage: Int = maximumNumberOfCandidateWords
+
   /// 根据页码计算首个候选文字索引
   public var candidateIndex: Int {
-    pageIndex * maximumNumberOfCandidateWords
+    pageIndex * countOfPage
   }
 
   /// switcher hotkeys
@@ -127,6 +149,7 @@ public class RimeContext {
 
   func setMaximumNumberOfCandidateWords(_ count: Int) {
     self.maximumNumberOfCandidateWords = count
+    self.atOnce = [:]
   }
 
   func setUseContextPaging(_ state: Bool) {
@@ -693,7 +716,8 @@ public extension RimeContext {
       if let menu = rimeContext?.menu {
         highlightIndex = Int(menu.pageSize * menu.pageNo + menu.highlightedCandidateIndex)
       }
-      candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: maximumNumberOfCandidateWords)
+      countOfPage = candidatesAtOnce
+      candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: countOfPage)
     }
 
     // Logger.statistics.debug("syncContext: userInputText = \(userInputText), commitText = \(commitText)")
@@ -725,7 +749,7 @@ public extension RimeContext {
     if let menu = rimeContext?.menu {
       highlightIndex = Int(menu.pageSize * menu.pageNo + menu.highlightedCandidateIndex)
     }
-    let candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: maximumNumberOfCandidateWords)
+    let candidates = self.candidateListLimit(index: candidateIndex, highlightIndex: highlightIndex, count: countOfPage)
     if !candidates.isEmpty {
       self.suggestions.append(contentsOf: candidates)
     } else {
