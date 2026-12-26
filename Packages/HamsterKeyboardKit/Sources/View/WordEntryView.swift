@@ -14,6 +14,7 @@ class WordEntryView: KeyboardPanelView, UITextViewDelegate {
   private static let scheme = "word:"
   private static let designKey = "dictionary.design"
   private let open: (String) -> Void
+  private let confirm: () -> Void
   private let texts: [String]
   private let plain = UITextView(frame: .zero)
   private let dictionary = DictEntries.onPhone
@@ -26,8 +27,9 @@ class WordEntryView: KeyboardPanelView, UITextViewDelegate {
   }
 
   /// `texts`: 要查的文字；没有词条的整句按词拆开
-  init(texts: [String], textColor: UIColor, background: UIColor?, back: (() -> Void)?, open: @escaping (String) -> Void, changed: @escaping () -> Void, close: @escaping () -> Void) {
+  init(texts: [String], textColor: UIColor, background: UIColor?, back: (() -> Void)?, open: @escaping (String) -> Void, confirm: @escaping () -> Void, changed: @escaping () -> Void, close: @escaping () -> Void) {
     self.open = open
+    self.confirm = confirm
     self.texts = texts
     let content = UIView(frame: .zero)
     let script = Self.tool(textColor, "WordEntryScript"), look = Self.tool(textColor, "WordEntryDesign")
@@ -55,6 +57,9 @@ class WordEntryView: KeyboardPanelView, UITextViewDelegate {
       changed()
     }, for: .touchUpInside)
     look.addAction(UIAction { [weak self] _ in self?.show(picking: true) }, for: .touchUpInside)
+    let tap = UITapGestureRecognizer(target: self, action: #selector(tapPlain(_:)))
+    tap.cancelsTouchesInView = false
+    plain.addGestureRecognizer(tap)
     plain.delegate = self
     plain.accessibilityIdentifier = "WordEntry"
   }
@@ -107,10 +112,26 @@ class WordEntryView: KeyboardPanelView, UITextViewDelegate {
   private func hear(_ message: DictDisplay.Message) {
     switch message {
     case let .open(word): open(word)
+    case .confirm: confirm()
     case let .design(name):
       design = name
       show()
     }
+  }
+
+  @objc private func tapPlain(_ gesture: UITapGestureRecognizer) {
+    var point = gesture.location(in: plain)
+    point.x -= plain.textContainerInset.left
+    point.y -= plain.textContainerInset.top
+    let manager = plain.layoutManager
+    let glyph = manager.glyphIndex(for: point, in: plain.textContainer)
+    if glyph < manager.numberOfGlyphs {
+      let character = manager.characterIndexForGlyph(at: glyph)
+      if character < plain.attributedText.length,
+         plain.attributedText.attribute(.link, at: character, effectiveRange: nil) != nil,
+         manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: plain.textContainer).contains(point) { return }
+    }
+    confirm()
   }
 
   func textView(_ textView: UITextView, shouldInteractWith url: URL, in range: NSRange, interaction: UITextItemInteraction) -> Bool {

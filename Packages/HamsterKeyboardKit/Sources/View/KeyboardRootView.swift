@@ -9,6 +9,7 @@ import Combine
 import HamsterKit
 import HamsterUIKit
 import OSLog
+import RimeKit
 import UIKit
 
 /**
@@ -321,7 +322,10 @@ class KeyboardRootView: NibLessView {
     NotificationCenter.default.publisher(for: CandidateSuggestion.didAskForEntry)
       .receive(on: DispatchQueue.main)
       .sink { [weak self] in
-        if let texts = $0.object as? [String] { self?.showEntry(of: texts) }
+        guard let self, let candidate = $0.object as? CandidateSuggestion,
+              Rime.shared.candidateListWithIndex(index: candidate.index, andCount: 1).first?.text == candidate.text else { return }
+        let input = self.rimeContext.userInputKey
+        self.showEntry(of: candidate.textsWithEntry, candidate: candidate, input: input)
       }
       .store(in: &subscriptions)
 
@@ -481,14 +485,20 @@ class KeyboardRootView: NibLessView {
   }
 
   /// `earlier`: 返回按钮依次回到的词条
-  private func showEntry(of texts: [String], earlier: [[String]] = []) {
+  private func showEntry(of texts: [String], candidate: CandidateSuggestion, input: String, earlier: [[String]] = []) {
     closeChoices()
     show(WordEntryView(
       texts: texts,
       textColor: appearance.candidateBarStyle.candidateTextColor,
       background: panelBackground,
-      back: earlier.last.map { last in { [weak self] in self?.showEntry(of: last, earlier: earlier.dropLast()) } },
-      open: { [weak self] in self?.showEntry(of: [$0], earlier: earlier + [texts]) },
+      back: earlier.last.map { last in { [weak self] in self?.showEntry(of: last, candidate: candidate, input: input, earlier: earlier.dropLast()) } },
+      open: { [weak self] in self?.showEntry(of: [$0], candidate: candidate, input: input, earlier: earlier + [texts]) },
+      confirm: { [weak self] in
+        guard let self, self.rimeContext.userInputKey == input,
+              Rime.shared.candidateListWithIndex(index: candidate.index, andCount: 1).first?.text == candidate.text else { return }
+        self.rimeContext.selectCandidate(index: candidate.index)
+        self.closeChoices()
+      },
       changed: { [weak self] in self?.rimeContext.syncContext() },
       close: { [weak self] in self?.closeChoices() }
     ))

@@ -211,16 +211,17 @@ struct DictDisplay {
   static func script(_ page: DictPage, design: String, picking: Bool = false, ownBar: Bool) -> String {
     let options = ["design": design, "picking": picking ? "1" : "", "bar": ownBar ? "1" : ""]
     let text = (try? JSONEncoder().encode(options)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
-    return "DictPage.show(\(page.json), \(text))"
+    return "void DictPage.show(\(page.json), \(text))"
   }
 
   /// What the page says: a word to open, or a design that was chosen.
   enum Message {
-    case open(String), design(String)
+    case open(String), design(String), confirm
 
     init?(_ body: Any) {
       guard let said = body as? [String: Any] else { return nil }
-      if let word = said["open"] as? String, !word.isEmpty { self = .open(word) }
+      if said["confirm"] as? Bool == true { self = .confirm }
+      else if let word = said["open"] as? String, !word.isEmpty { self = .open(word) }
       else if let design = said["design"] as? String, design.range(of: "^[a-z_]{1,30}$", options: .regularExpression) != nil { self = .design(design) }
       else { return nil }
     }

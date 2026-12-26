@@ -39,8 +39,8 @@ class CandidateWordCell: UICollectionViewCell {
   /// 候选文字后面的 ⓘ：打开词条，不选择候选文字。可点的范围比图标大
   private lazy var entryButton: UIButton = {
     let button = UIButton(type: .system, primaryAction: UIAction { [weak self] _ in
-      guard let texts = self?.candidateSuggestion?.textsWithEntry else { return }
-      NotificationCenter.default.post(name: CandidateSuggestion.didAskForEntry, object: texts)
+      guard let candidate = self?.candidateSuggestion else { return }
+      NotificationCenter.default.post(name: CandidateSuggestion.didAskForEntry, object: candidate)
     })
     button.setImage(UIImage(systemName: "info.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize: 9)), for: .normal)
     button.contentHorizontalAlignment = .leading
