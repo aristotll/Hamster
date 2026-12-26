@@ -1,5 +1,5 @@
 // The dictionary entry, for whatever shows it: the window of the Mac (rime/dict_window/main.swift) and the ⓘ panel
-// of our phone keyboard (rime/hamster/sources/WordEntryView.swift). Both compile this same file; it needs Foundation only.
+// of our phone keyboard (WordEntryView.swift of our Hamster fork). Both compile this same file; it needs Foundation only.
 //
 //   DictEntries   finds words in hint_lists/entries.tsv (scripts/rime/word_entries.py), which is sorted by bytes and
 //                 searched on disk, never read into memory
