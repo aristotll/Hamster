@@ -239,7 +239,8 @@ public extension RimeContext {
 
   /// RIME 启动
   /// 注意：仅用于键盘扩展调用
-  func start(hasFullAccess: Bool) async {
+  @MainActor
+  func start(hasFullAccess: Bool) {
     Rime.shared.setNotificationDelegate(self)
     let started = Date()
     defer {
@@ -257,7 +258,7 @@ public extension RimeContext {
     setupRimeInputSchema()
 
     // 中英状态同步
-    await setAsciiMode(Rime.shared.isAsciiMode())
+    setAsciiMode(Rime.shared.isAsciiMode())
   }
 
   /// RIME 关闭

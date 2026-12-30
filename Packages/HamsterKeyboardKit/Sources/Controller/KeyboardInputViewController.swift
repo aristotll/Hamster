@@ -49,8 +49,8 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
   override open func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     KeyTimes.shared.opening()
-    typingTest.listen()
     setupRIME()
+    typingTest.listen()
     viewWillSetupKeyboard()
     viewWillSyncWithContext()
 
@@ -852,45 +852,20 @@ private extension KeyboardInputViewController {
   /**
    RIME 引擎设置
    */
+  @MainActor
   func setupRIME() {
-    // 异步 RIME 引擎启动
-    Task.detached { [unowned self] in
-//      if await rimeContext.isRunning {
-//        Logger.statistics.debug("shutdown rime engine")
-//        // 这里关闭引擎是为了使 RIME 内存中的自造词落盘。
-//        await shutdownRIME()
-//      }
+    // Rime and its Lua state are also used by input and the typing test on this actor.
+    guard !rimeContext.isRunning else { return }
 
-      // 检测是否需要覆盖 RIME 目录
-      // let overrideRimeDirectory = UserDefaults.hamster.overrideRimeDirectory
-
-      // 检测对 appGroup 路径下是否有写入权限，如果没有写入权限，则需要将 appGroup 下文件复制到键盘的 Sandbox 路径下
-//      if await !self.hasFullAccess {
-//        do {
-//          try FileManager.syncAppGroupUserDataDirectoryToSandbox(override: overrideRimeDirectory)
-//
-//          // 注意：如果没有开启键盘完全访问权限，则无权对 UserDefaults.hamster 写入
-//          UserDefaults.hamster.overrideRimeDirectory = false
-//        } catch {
-//          Logger.statistics.error("FileManager.syncAppGroupUserDataDirectoryToSandbox(override: \(overrideRimeDirectory)) error: \(error.localizedDescription)")
-//        }
-//      }
-
-      guard await !rimeContext.isRunning else { return }
-
-      if let maximumNumberOfCandidateWords = await keyboardContext.hamsterConfiguration?.rime?.maximumNumberOfCandidateWords {
-        await rimeContext.setMaximumNumberOfCandidateWords(maximumNumberOfCandidateWords)
-      }
-
-      if let swipePaging = await keyboardContext.hamsterConfiguration?.toolbar?.swipePaging {
-        await rimeContext.setUseContextPaging(swipePaging == false)
-      }
-
-      await rimeContext.start(hasFullAccess: true)
-
-      let simplifiedModeKey = await keyboardContext.hamsterConfiguration?.rime?.keyValueOfSwitchSimplifiedAndTraditional ?? ""
-      await rimeContext.syncTraditionalSimplifiedChineseMode(simplifiedModeKey: simplifiedModeKey)
+    if let maximumNumberOfCandidateWords = keyboardContext.hamsterConfiguration?.rime?.maximumNumberOfCandidateWords {
+      rimeContext.setMaximumNumberOfCandidateWords(maximumNumberOfCandidateWords)
     }
+    if let swipePaging = keyboardContext.hamsterConfiguration?.toolbar?.swipePaging {
+      rimeContext.setUseContextPaging(swipePaging == false)
+    }
+    rimeContext.start(hasFullAccess: true)
+    let simplifiedModeKey = keyboardContext.hamsterConfiguration?.rime?.keyValueOfSwitchSimplifiedAndTraditional ?? ""
+    rimeContext.syncTraditionalSimplifiedChineseMode(simplifiedModeKey: simplifiedModeKey)
   }
 
   func shutdownRIME() {
