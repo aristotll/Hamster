@@ -558,6 +558,9 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
       return
     }
 
+    // 每个词的第一键之前再告知一次：在网页里换行之后，iOS 不通知（textDidChange），方案以为光标仍在上一行
+    if rimeContext.userInputKey.isEmpty, Rime.shared.isRunning() { tellTextBefore() }
+
     if let mark = chosenMark(text) { return enterMark(mark, key: text) }
 
     // 字母输入模式，不经过 rime 引擎
@@ -979,10 +982,22 @@ private extension KeyboardInputViewController {
     return true
   }
 
-  /// field_told: 方案由此知道 text_before 是输入框的内容，空的就是空的（latin_text.lua）
+  /// field_told: 方案由此知道 text_before 是输入框的内容，空的就是空的（latin_text.lua）。有的 app 有文字而不告知，
+  /// 那是不知道，不是空的：句首大写（capitals.lua）不靠猜
   private func tellTextBefore() {
-    Rime.shared.tell("field_told", "1")
-    Rime.shared.tell("text_before", String((textDocumentProxy.documentContextBeforeInput ?? "").suffix(60)))
+    let field = textDocumentProxy
+    let before = field.documentContextBeforeInput ?? ""
+    let isKnown = !before.isEmpty || !field.hasText || field.documentContextAfterInput?.isEmpty == false
+    Rime.shared.tell("field_as_typed", wantsNoCapitals ? "1" : "")
+    Rime.shared.tell("field_told", isKnown ? "1" : "")
+    Rime.shared.tell("text_before", String(before.suffix(60)))
+  }
+
+  /// 网址、邮箱和用户名：app 说了不要大写
+  private var wantsNoCapitals: Bool {
+    let field = textDocumentProxy
+    return field.autocapitalizationType == UITextAutocapitalizationType.none
+      || [.URL, .emailAddress, .webSearch].contains(field.keyboardType ?? .default)
   }
 
   /// 全角标点键与半角的是同一个键：混打、English 自己决定用哪一种（latin_text.lua，_chooses_marks），其他方案照旧
