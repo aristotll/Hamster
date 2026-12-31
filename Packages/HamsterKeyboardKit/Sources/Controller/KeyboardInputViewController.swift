@@ -487,7 +487,11 @@ open class KeyboardInputViewController: UIInputViewController, KeyboardControlle
       defer { refreshNextWords() }
       if takeBackCorrection() { return }
       // 打字记录：上屏后又删除的，多半打错了（typing_log.lua）
-      if Rime.shared.isRunning() { Rime.shared.tell("deleted", "1") }
+      // 先告知光标前的文字：删的是不是刚上屏的那个大写的词，由方案判断（capitals.lua）
+      if Rime.shared.isRunning() {
+        tellTextBefore()
+        Rime.shared.tell("deleted", "1")
+      }
       // 获取光标前后上下文，用于删除需要光标居中的符号
       let beforeInput = self.textDocumentProxy.documentContextBeforeInput ?? ""
       let afterInput = self.textDocumentProxy.documentContextAfterInput ?? ""
